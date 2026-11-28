@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replication console</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar"><div class="frame bar-inner"><a class="brand" href="/">Replication console</a>
+{{if .Session.Auth.User}}<div class="identity"><span>{{.Session.Auth.User}}</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.Session.CSRF}}"><button class="quiet">Sign out</button></form></div>{{end}}
+</div></header>
+<main class="frame">
+<p id="action-error" class="error" role="alert" hidden></p>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{if .Session.Auth.User}}
+<div class="intro"><div><h1>Replications</h1><p>Track committed disks and manage recovery from the source host.</p></div><span id="live-feed" class="live" role="status">Connecting live updates</span></div>
+<section class="creation" aria-labelledby="create-heading">
+<h2 id="create-heading">Create replication</h2>
+<form method="post" action="/create" class="create-form">
+<input type="hidden" name="csrf" value="{{.Session.CSRF}}">
+<input type="hidden" name="mode" value="automatic">
+<label>Source VM ID<input type="number" name="source_vm" min="100" max="999999999" required></label>
+<label>Destination VM ID<input type="number" name="target_vm" min="100" max="999999999" required></label>
+<button>Create replication</button>
+</form>
+{{if .Available}}<form method="post" action="/create" class="create-form">
+<input type="hidden" name="csrf" value="{{.Session.CSRF}}">
+<label>Existing profile<select name="id" required>{{range .Available}}<option value="{{.ID}}">{{.ID}} · VM {{.SourceVM}} to VM {{.TargetVM}}</option>{{end}}</select></label>
+<button class="quiet">Activate profile</button>
+</form>{{end}}
+</section>
+{{range .Jobs}}
+{{$csrf := $.Session.CSRF}}{{$id := .Job.ID}}
+<article class="job" data-job="{{$id}}">
+<div class="job-head"><div><h2>{{.Job.ID}}</h2><p>Source VM {{.Profile.SourceVM}} <span class="separator">/</span> Recovery VM {{.Profile.TargetVM}}{{if .Profile.TestVM}} <span class="separator">/</span> Test VM {{.Profile.TestVM}}{{end}}</p></div>
+<span class="status" data-status role="status">{{.Job.Status}}</span></div>
+<dl><dt>Committed generation</dt><dd><code data-generation>{{if .Job.Generation}}{{.Job.Generation}}{{else}}None recorded{{end}}</code></dd></dl>
+<p class="error" role="status" data-blocked {{if not .Job.Blocked}}hidden{{end}}>Reconcile source and destination state before resuming forward replication.</p>
+<p class="error" data-purge-pending {{if not .Job.Purge}}hidden{{end}}>This replication has a pending purge. If it fails, retry it before reusing the ID.</p>
+<form class="controls" method="post" action="/action">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{$id}}">
+<button class="quiet" data-disable-busy name="action" value="refresh" {{if or .Job.Running .Job.Purge}}disabled{{end}}>Check status</button>
+{{if .Profile.Provision}}<button class="quiet" data-disable-busy data-disable-blocked name="action" value="provision" {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>Prepare destination</button>{{end}}
+<button data-disable-busy data-disable-blocked name="action" value="sync" {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>Replicate now</button>
+{{if .Profile.AgentRecovery}}<button class="quiet" data-disable-busy data-disable-blocked name="action" value="test" {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>Test failover</button>{{else if .Profile.TestVM}}<button class="quiet" data-disable-busy data-disable-blocked name="action" value="test" {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>Run isolated test</button>
+<button class="quiet" data-disable-busy name="action" value="stop-test" {{if or .Job.Running .Job.Purge}}disabled{{end}}>Stop test VM</button>{{end}}
+</form>
+<details><summary>Operation log</summary><ul class="log" data-log>{{range .Job.Logs}}<li><time>{{.At}}</time><span>{{.Text}}</span></li>{{end}}</ul></details>
+{{if .Profile.Managed}}
+<details><summary>Replication schedule</summary>
+{{if $.ScheduleAvailable}}
+<p>Next run due <time data-scheduled-run>{{if .Job.NextScheduledRun}}{{.Job.NextScheduledRun}}{{else}}Off{{end}}</time></p>
+<form method="post" action="/schedule" class="create-form">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{$id}}">
+<label>Interval in minutes (0 turns scheduling off)<input type="number" name="minutes" min="0" max="10080" step="1" value="{{.Job.ScheduleMinutes}}" required data-disable-busy {{if or .Job.Running .Job.Purge}}disabled{{end}}></label>
+<button type="submit" data-disable-busy {{if or .Job.Running .Job.Purge}}disabled{{end}}>Save schedule</button>
+</form>
+{{if not .Job.Captures.Base.Generation}}<p>Run the first replication manually to create the incremental baseline.</p>{{end}}
+{{else}}<p>Configure a source API token on the console to enable scheduled replication.</p>{{end}}
+</details>
+{{else}}
+<details><summary>Replication settings</summary>
+<form class="controls" method="post" action="/automate">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{$id}}">
+<button type="submit" data-disable-busy data-disable-blocked {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>Manage snapshots automatically</button>
+</form><form class="settings" method="post" action="/edit">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{$id}}">
+{{template "profile-fields" .Profile}}
+<button data-disable-busy data-disable-blocked {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>Save settings</button></form></details>
+{{end}}
+<details class="cutover"><summary>Live failover</summary>
+<p>The source VM is shut down before the staged recovery VM starts. Writes made after the selected recovery point may be lost. Prevent external restarts of the source before proceeding.</p>
+<form method="post" action="/action" class="create-form">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{$id}}">
+<label>Type <strong>{{$id}}</strong> to confirm<input data-disable-busy data-disable-blocked name="confirm" autocomplete="off" required {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}></label>
+<label class="ack"><input data-disable-busy data-disable-blocked type="checkbox" name="ack" value="confirmed" required {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>I accept the selected recovery point and have arranged source restart inhibition.</label>
+<button class="danger" data-disable-busy data-disable-blocked name="action" value="failover" {{if or .Job.Running .Job.Blocked .Job.Purge}}disabled{{end}}>Shut down source and fail over</button>
+</form></details>
+{{if .Profile.AgentRecovery}}
+<details class="cutover" data-failback {{if not .Job.FailedOver}}hidden{{end}}><summary>Fail back to source</summary>
+<p>Stops the destination VM, permanently discards writes made there after failover, and starts the original source VM.</p>
+<form method="post" action="/action" class="create-form">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{$id}}">
+<label>Type <strong>{{$id}}</strong> to confirm<input data-disable-busy name="confirm" autocomplete="off" required {{if or .Job.Running .Job.Purge}}disabled{{end}}></label>
+<label class="ack"><input data-disable-busy type="checkbox" name="ack" value="discard-destination-writes" required {{if or .Job.Running .Job.Purge}}disabled{{end}}>I confirm that destination writes can be permanently discarded.</label>
+<button class="danger" data-disable-busy name="action" value="failback" {{if or .Job.Running .Job.Purge}}disabled{{end}}>Discard destination writes and fail back</button>
+</form></details>
+{{end}}
+<details class="cutover"><summary>Delete replication</summary>
+<p>Permanently removes the job, receiver recovery points, and snapshots created by the replicator. Existing VMs and manually created source snapshots are preserved.</p>
+{{if .Job.Blocked}}<p class="error">This job has a cutover record. Review source and destination power states before deleting that record.</p>{{end}}
+<form method="post" action="/delete" class="create-form">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="id" value="{{$id}}">
+<label>Type <strong>{{$id}}</strong> to confirm<input data-disable-busy name="confirm" autocomplete="off" required {{if .Job.Running}}disabled{{end}}></label>
+<label class="ack"><input data-disable-busy type="checkbox" name="ack" value="confirmed" required {{if .Job.Running}}disabled{{end}}>Permanently delete the receiver recovery points for this replication.</label>
+<button class="danger" data-disable-busy {{if .Job.Running}}disabled{{end}}>Delete and purge replication</button>
+</form>
+</details>
+</article>
+{{else}}<p class="empty">No replications configured yet.</p>{{end}}
+{{if .Deleted}}
+<details class="creation"><summary>Deleted replications</summary>
+{{range .Deleted}}
+<div data-deleted-job="{{.Job.ID}}">
+<p><strong>{{.Job.ID}}</strong> · VM {{.Profile.SourceVM}} to VM {{.Profile.TargetVM}} <span data-archived-status>{{.Job.Status}}</span></p>
+<form method="post" action="/restore" class="controls">
+<input type="hidden" name="csrf" value="{{$.Session.CSRF}}"><input type="hidden" name="id" value="{{.Job.ID}}">
+<button class="quiet" data-disable-busy data-disable-blocked {{if or .Job.Running .Job.Purge}}disabled{{end}}>Restore {{.Job.ID}}</button>
+</form>
+<form method="post" action="/delete" class="create-form">
+<input type="hidden" name="csrf" value="{{$.Session.CSRF}}"><input type="hidden" name="id" value="{{.Job.ID}}">
+<label>Type {{.Job.ID}} to confirm<input data-disable-busy name="confirm" autocomplete="off" required {{if .Job.Running}}disabled{{end}}></label>
+<label class="ack"><input data-disable-busy type="checkbox" name="ack" value="confirmed" required {{if .Job.Running}}disabled{{end}}>Permanently delete the receiver recovery points and managed snapshots.</label>
+<button class="danger" data-disable-busy {{if .Job.Running}}disabled{{end}}>Purge {{.Job.ID}}</button>
+</form></div>
+{{end}}</details>
+{{end}}
+{{else}}
+<section class="signin"><h1>Sign in</h1><p>Use an authorized Proxmox account.</p>
+<form method="post" action="/login">
+<label>Username and realm<input name="username" autocomplete="username" placeholder="user@realm" required autofocus></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<button>Sign in with Proxmox</button>
+</form></section>
+{{end}}
+</main>
+{{if .Session.Auth.User}}<script src="/live.js" defer></script>{{end}}
+</body>
+</html>
+
+{{define "profile-fields"}}
+<div class="settings-grid">
+<label>Source VM ID<input type="number" name="source_vm" min="100" max="999999999" required {{if .SourceVM}}value="{{.SourceVM}}" readonly{{end}}></label>
+<label>Recovery VM ID<input type="number" name="target_vm" min="100" max="999999999" required {{if .TargetVM}}value="{{.TargetVM}}" readonly{{end}}></label>
+<label>Test VM ID <span class="optional">(optional)</span><input type="number" name="test_vm" min="100" max="999999999" {{if .TestVM}}value="{{.TestVM}}" readonly{{end}}></label>
+</div>
+<label>Read-only source snapshot<input name="source_image" required value="{{.SourceImage}}" placeholder="/dev/vg/snapshot"></label>
+<details><summary>Incremental transfer settings</summary>
+<div class="settings-grid snapshots">
+<label>Committed base generation<input name="base_id" value="{{.BaseID}}" maxlength="64"></label>
+<label>Base snapshot<input name="base_image" value="{{.BaseImage}}" placeholder="/dev/vg/base-snapshot"></label>
+<label>Thin-delta XML path <span class="optional">(instead of base snapshot)</span><input name="thin_delta" value="{{.ThinDelta}}"></label>
+<label>Old thin device ID<input type="number" name="old_thin_id" min="0" max="16777215" value="{{if .ThinDelta}}{{.OldThinID}}{{end}}"></label>
+<label>New thin device ID<input type="number" name="new_thin_id" min="0" max="16777215" value="{{if .ThinDelta}}{{.NewThinID}}{{end}}"></label>
+</div></details>
+{{end}}

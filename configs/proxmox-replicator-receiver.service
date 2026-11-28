@@ -1,0 +1,19 @@
+[Unit]
+Description=Proxmox Replicator destination receiver
+Wants=network-online.target
+Requires=pve-cluster.service
+After=network-online.target pve-cluster.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/proxmox-replicator
+EnvironmentFile=/opt/proxmox-replicator/receiver.env
+UMask=0077
+ExecStart=/opt/proxmox-replicator/repl-agent target -listen ${REPL_LISTEN} -store ./state -ca ${REPL_CLIENT_CA} -cert ${REPL_CERT} -key ${REPL_KEY} -peer-name ${REPL_TRANSFER_PEER} -lvm-vg ${REPL_VG} -lvm-pool ${REPL_POOL} -retain ${REPL_RETAIN} -allow-enrollment -allow-purge=${REPL_ALLOW_PURGE} -recovery-peer-name ${REPL_RECOVERY_PEER} -recovery-storage ${REPL_RECOVERY_STORAGE}
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=120s
+
+[Install]
+WantedBy=multi-user.target

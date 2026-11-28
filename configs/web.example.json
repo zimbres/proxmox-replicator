@@ -1,0 +1,28 @@
+{
+  "PublicURL": "https://pve-source.example:8443",
+  "AgentRecovery": true,
+  "ReceiverEnrollment": true,
+  "RecoveryCertificate": "./tls/source-recovery.pem",
+  "RecoveryKey": "./tls/source-recovery.key",
+  "Source": {
+    "URL": "https://pve-source.example:8006",
+    "CA": "/etc/pve/pve-root-ca.pem",
+    "Node": "pve-source"
+  },
+  "Target": {
+    "URL": "https://pve-target.example:8006",
+    "CA": "./tls/target-proxmox-ca.pem",
+    "Node": "pve-target",
+    "TokenFile": "./tls/target-api-token"
+  },
+  "Operators": [
+    "replication-operator@pve"
+  ],
+  "Receiver": {
+    "Address": "pve-target.example:7443",
+    "CA": "./tls/replication-ca.pem",
+    "Certificate": "./tls/source-agent.pem",
+    "Key": "./tls/source-agent.key",
+    "PeerName": "pve-target.example"
+  }
+}

@@ -1,0 +1,26 @@
+# Local builds and release archives
+/repl-agent
+/repl-verify
+/repl-agent.exe
+/repl-verify.exe
+/repl-linux-*.tar.gz
+/proxmox-replicator-*-install.tar.gz
+/dist/
+*.test
+/coverage.out
+
+# Local installation and runtime data
+/web.json
+/web.json.before-*
+/console.env
+/receiver.env
+/state/
+/tls/
+/snapshots/
+*.raw
+*.log
+*.pid
+
+# TLS material created by the standalone CLI examples
+/*.pem
+/*.key

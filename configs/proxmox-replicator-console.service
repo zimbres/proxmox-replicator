@@ -1,0 +1,19 @@
+[Unit]
+Description=Proxmox Replicator source console
+Wants=network-online.target pveproxy.service
+Requires=pve-cluster.service
+After=network-online.target pve-cluster.service pveproxy.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/proxmox-replicator
+EnvironmentFile=/opt/proxmox-replicator/console.env
+UMask=0077
+ExecStart=/opt/proxmox-replicator/repl-agent web -listen ${REPL_LISTEN} -cert ${REPL_WEB_CERT} -key ${REPL_WEB_KEY} -config ./web.json -state ./state
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=120s
+
+[Install]
+WantedBy=multi-user.target
